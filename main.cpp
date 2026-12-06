@@ -1,92 +1,151 @@
+#include <cstring>
 #include <iostream>
+#include <map>
 #include <sstream>
-#include <string>
 #include <vector>
 
 #include "Error.hpp"
 
+class Draft {
+ private:
+  char* data;
+  size_t size;
+  size_t capacity;
 
-struct Student {
-  int id;
-  int score;
+  void AppendChars(const char* text, size_t length) {
+    if (length != 0) {
+      if (capacity < size + length) {
+        if (capacity == 0) {
+          capacity = size + length;
+        }
+        while (capacity < size + length) {
+          capacity *= 2;
+        }
+        char* new_data = new char[capacity];
+        if (size > 0) {
+          std::memcpy(new_data, data, size);
+        }
+        delete[] data;
+        data = new_data;
+      }
+      std::memcpy(data + size, text, length);
+      size += length;
+    }
+  }
+
+ public:
+  Draft() : data(nullptr), size(0), capacity(0) {}
+
+  ~Draft() { delete[] data; }
+
+  Draft(const Draft& destination) : data(nullptr), size(0), capacity(0) {
+    if (destination.size > 0) {
+      data = new char[destination.size];
+      size = destination.size;
+      capacity = destination.size;
+      std::memcpy(data, destination.data, destination.size);
+    }
+  }
+
+  Draft(Draft&& destination) noexcept
+      : data(destination.data),
+        size(destination.size),
+        capacity(destination.capacity) {
+    destination.data = nullptr;
+    destination.size = 0;
+    destination.capacity = 0;
+  }
+
+  void swap(Draft& other) noexcept {
+    std::swap(data, other.data);
+    std::swap(size, other.size);
+    std::swap(capacity, other.capacity);
+  }
+
+  Draft& operator=(const Draft& element) {
+    Draft temp(element);
+    swap(temp);
+    return *this;
+  }
+
+  Draft& operator=(Draft&& element) noexcept {
+    Draft temp(std::move(element));
+    swap(temp);
+    return *this;
+  }
+
+  void Append(const char* text) {
+    if (text == nullptr) {
+      return;
+    }
+    AppendChars(text, std::strlen(text));
+  }
+
+  void Append(const std::string& text) {
+    AppendChars(text.data(), text.size());
+  }
+
+  void Clear() { size = 0; }
+
+  friend std::ostream& operator<<(std::ostream& os, const Draft& draft) {
+    if (draft.size == 0) {
+      os << "(empty)";
+    } else {
+      os.write(draft.data, draft.size);
+    }
+    return os;
+  }
 };
 
-void Add(std::vector<Student>& journal, std::istringstream& input) {
-  int id;
-  int score;
-  if (!(input >> id >> score)) {
-    throw ParseError("missing or invalid arguments");
+Draft& GetDraft(std::map<std::string, Draft>& drafts, const std::string& name) {
+  auto found = drafts.find(name);
+  if (found == drafts.end()) {
+    throw CommandError("no such draft");
   }
-  if (score < 0 || score > 10) {
-    throw RangeError();
-  }
-  for (const Student& elem : journal) {
-    if (elem.id == id) {
-      throw DuplicatedError();
-    }
-  }
-  journal.push_back({id, score});
+  return found->second;
 }
 
-void Undo(std::vector<Student>& journal) {
-  if (journal.empty()) {
-    throw StateError();
-  }
-  journal.pop_back();
-}
-
-void List(const std::vector<Student>& journal) {
-  if (journal.empty()) {
-    std::cout << "(empty)\n";
+void CheckCommand(std::map<std::string, Draft>& drafts,
+                  const std::vector<std::string>& words) {
+  const std::string& command = words[0];
+  if (command == "new" && words.size() == 2) {
+    drafts[words[1]] = Draft();
+  } else if (command == "append" && words.size() == 3) {
+    GetDraft(drafts, words[1]).Append(words[2]);
+  } else if (command == "copy" && words.size() == 3) {
+    Draft& destination = GetDraft(drafts, words[1]);
+    Draft& source = GetDraft(drafts, words[2]);
+    destination = source;
+  } else if (command == "move" && words.size() == 3) {
+    Draft& destination = GetDraft(drafts, words[1]);
+    Draft& source = GetDraft(drafts, words[2]);
+    destination = std::move(source);
+  } else if (command == "show" && words.size() == 2) {
+    std::cout << GetDraft(drafts, words[1]) << "\n";
   } else {
-    for (const Student& elem : journal) {
-      if (elem.id == journal.back().id) {
-        std::cout << elem.id << ":" << elem.score;
-      } else {
-        std::cout << elem.id << ":" << elem.score << " ";
-      }
-    }
-    std::cout << "\n";
+    throw CommandError("unknown command");
   }
-}
-
-void Average(const std::vector<Student>& journal) {
-  if (journal.empty()) throw StateError();
-  int summ = 0;
-  for (const Student& entry : journal) {
-    summ += entry.score;
-  }
-  int cPrecision = 2;
-  std::cout << std::fixed;
-  std::cout.precision(cPrecision);
-  std::cout << static_cast<double>(summ) / journal.size() << "\n";
 }
 
 int main() {
-  std::vector<Student> journal;
+  std::map<std::string, Draft> drafts;
   std::string line;
   while (std::getline(std::cin, line)) {
-    try {
-      std::istringstream input(line);
-      std::string command;
-      if (input >> command) {
-        if (command == "stop") {
-          break;
-        }
-        if (command == "add") {
-          Add(journal, input);
-        } else if (command == "undo") {
-          Undo(journal);
-        } else if (command == "list") {
-          List(journal);
-        } else if (command == "avg") {
-          Average(journal);
-        } else {
-          throw ParseError("unknown command");
-        }
+    std::istringstream input(line);
+    std::vector<std::string> words;
+    std::string word;
+    while (input >> word) {
+      words.push_back(word);
+    }
+    if (!words.empty()) {
+      if (words[0] == "quit") {
+        break;
       }
-    } catch (const std::exception& error) {
-      std::cout << "error: " << error.what() << "\n";
+      try {
+        CheckCommand(drafts, words);
+      } catch (const BufferError&) {
+        std::cout << "error\n";
+      }
     }
   }
 }
